@@ -21,6 +21,7 @@ import {
   FileText,
   Heart,
   Loader2,
+  Pencil,
   PlayCircle,
   Plus,
   Printer,
@@ -41,6 +42,7 @@ import {
   uploadFileToServer,
 } from '../../lib/utils';
 import type { CheckoutItem } from '../checkout/CheckoutModal';
+import { SafeImage } from '../ui/SafeImage';
 
 interface CoursesViewProps {
   onCheckout: (item: CheckoutItem) => void;
@@ -50,7 +52,7 @@ interface CoursesViewProps {
 const FAVORITES_KEY = 'kd_saved_favorites_v1';
 
 export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSearch }) => {
-  const { publicProfile, openAuthModal } = useAuth();
+  const { publicProfile, isAdmin, openAuthModal } = useAuth();
   const [courses, setCourses] = useState<CourseDoc[]>([]);
   const [enrollments, setEnrollments] = useState<Record<string, EnrollmentDoc>>({});
   const [instructorEnrollments, setInstructorEnrollments] = useState<EnrollmentDoc[]>([]);
@@ -66,16 +68,19 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
   });
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingCourse, setEditingCourse] = useState<CourseDoc | null>(null);
 
   // Course viewer / module manager
   const [activeCourse, setActiveCourse] = useState<CourseDoc | null>(null);
   const [modules, setModules] = useState<CourseModuleDoc[]>([]);
   const [showAddModule, setShowAddModule] = useState(false);
+  const [editingModule, setEditingModule] = useState<CourseModuleDoc | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmDeleteModuleId, setConfirmDeleteModuleId] = useState<string | null>(null);
   const [certModal, setCertModal] = useState<{ courseTitle: string; certId: string; issuedAt?: string } | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
-  // Create course form
+  // Create / Edit course form
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Développement');
@@ -183,7 +188,38 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
     }
   };
 
-  const handleCreateCourse = async (e: React.FormEvent) => {
+  const openCreateCourse = () => {
+    if (!publicProfile) {
+      openAuthModal('signin');
+      return;
+    }
+    setEditingCourse(null);
+    setTitle('');
+    setDescription('');
+    setCategory('Développement');
+    setLevel('Débutant');
+    setIsFree(false);
+    setPriceUsd('39');
+    setDurationLabel('6 heures');
+    setCoverUrl('');
+    setShowCreate(true);
+  };
+
+  const openEditCourse = (cr: CourseDoc) => {
+    setConfirmDeleteId(null);
+    setEditingCourse(cr);
+    setTitle(cr.title);
+    setDescription(cr.description);
+    setCategory(cr.category || 'Développement');
+    setLevel(cr.level || 'Débutant');
+    setIsFree(Boolean(cr.isFree));
+    setPriceUsd(String(cr.isFree ? 39 : cr.priceUsd));
+    setDurationLabel(cr.durationLabel || '6 heures');
+    setCoverUrl(cr.coverUrl || '');
+    setShowCreate(true);
+  };
+
+  const handleSaveCourse = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!publicProfile) {
       openAuthModal('signin');
@@ -191,31 +227,70 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
     }
     setSubmitting(true);
     try {
-      await addDoc(collection(db, 'courses'), {
-        instructorId: publicProfile.uid,
-        instructorName: publicProfile.displayName,
-        instructorUsername: publicProfile.username,
-        title: title.trim(),
-        description: description.trim(),
-        category: category.trim() || 'Formation',
-        level,
-        priceUsd: isFree ? 0 : Math.max(0, Number(priceUsd) || 0),
-        isFree,
-        coverUrl: sanitizeUrl(coverUrl),
-        durationLabel: durationLabel.trim() || '4 heures',
-        studentsCount: 0,
-        active: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const cleanTitle = title.trim();
+      const cleanDesc = description.trim();
+      const cleanCat = category.trim() || 'Formation';
+      const cleanPrice = isFree ? 0 : Math.max(0, Number(priceUsd) || 0);
+      const cleanCover = sanitizeUrl(coverUrl);
+      const cleanDuration = durationLabel.trim() || '4 heures';
+
+      if (editingCourse) {
+        await updateDoc(doc(db, 'courses', editingCourse.id), {
+          title: cleanTitle,
+          description: cleanDesc,
+          category: cleanCat,
+          level,
+          priceUsd: cleanPrice,
+          isFree,
+          coverUrl: cleanCover,
+          durationLabel: cleanDuration,
+          active: editingCourse.active,
+          updatedAt: serverTimestamp(),
+        });
+        if (activeCourse?.id === editingCourse.id) {
+          setActiveCourse({
+            ...activeCourse,
+            title: cleanTitle,
+            description: cleanDesc,
+            category: cleanCat,
+            level,
+            priceUsd: cleanPrice,
+            isFree,
+            coverUrl: cleanCover,
+            durationLabel: cleanDuration,
+          });
+        }
+        showToast('success', 'Formation modifiée avec succès.');
+      } else {
+        await addDoc(collection(db, 'courses'), {
+          instructorId: publicProfile.uid,
+          instructorName: publicProfile.displayName,
+          instructorUsername: publicProfile.username,
+          title: cleanTitle,
+          description: cleanDesc,
+          category: cleanCat,
+          level,
+          priceUsd: cleanPrice,
+          isFree,
+          coverUrl: cleanCover,
+          durationLabel: cleanDuration,
+          studentsCount: 0,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        showToast('success', 'Formation publiée avec succès.');
+      }
+
       setShowCreate(false);
+      setEditingCourse(null);
       setTitle('');
       setDescription('');
       setCoverUrl('');
-      showToast('success', 'Formation publiée avec succès.');
       await loadCourses();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'courses');
+      showToast('error', 'Impossible d’enregistrer cette formation. Vérifiez que votre e-mail est vérifié.');
+      handleFirestoreError(err, editingCourse ? OperationType.UPDATE : OperationType.CREATE, 'courses');
     } finally {
       setSubmitting(false);
     }
@@ -224,31 +299,78 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
   const handleDeleteCourse = async (courseId: string) => {
     try {
       await deleteDoc(doc(db, 'courses', courseId));
-      setActiveCourse(null);
+      setCourses((prev) => prev.filter((c) => c.id !== courseId));
+      if (activeCourse?.id === courseId) setActiveCourse(null);
       setConfirmDeleteId(null);
       showToast('success', 'Formation supprimée.');
-      await loadCourses();
     } catch (err) {
       console.error('Course delete error:', err);
       showToast('error', 'Impossible de supprimer cette formation.');
     }
   };
 
-  const handleAddModule = async (e: React.FormEvent) => {
+  const openAddModule = () => {
+    setEditingModule(null);
+    setModTitle('');
+    setModSummary('');
+    setModVideoUrl('');
+    setModPdfUrl('');
+    setModPdfName('');
+    setModExercise('');
+    setModDuration('25');
+    setShowAddModule(true);
+  };
+
+  const openEditModule = (m: CourseModuleDoc) => {
+    setConfirmDeleteModuleId(null);
+    setEditingModule(m);
+    setModTitle(m.title);
+    setModSummary(m.summary || '');
+    setModVideoUrl(m.videoUrl || '');
+    setModPdfUrl(m.pdfUrl || '');
+    setModPdfName(m.pdfUrl ? 'Support actuel conservé' : '');
+    setModExercise(m.exercisePrompt || '');
+    setModDuration(String(m.durationMin || 15));
+    setShowAddModule(true);
+  };
+
+  const handleSaveModule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeCourse) return;
     setSavingModule(true);
     try {
-      await addDoc(collection(db, 'courses', activeCourse.id, 'modules'), {
-        title: modTitle.trim(),
-        summary: modSummary.trim(),
-        videoUrl: sanitizeUrl(modVideoUrl),
-        pdfUrl: sanitizeUrl(modPdfUrl),
-        exercisePrompt: modExercise.trim(),
-        orderIndex: modules.length,
-        durationMin: Math.max(1, Number(modDuration) || 15),
-        createdAt: serverTimestamp(),
-      });
+      const cleanTitle = modTitle.trim();
+      const cleanSummary = modSummary.trim();
+      const cleanVideo = sanitizeUrl(modVideoUrl);
+      const cleanPdf = sanitizeUrl(modPdfUrl);
+      const cleanExercise = modExercise.trim();
+      const cleanDuration = Math.max(1, Number(modDuration) || 15);
+
+      if (editingModule) {
+        await updateDoc(doc(db, 'courses', activeCourse.id, 'modules', editingModule.id), {
+          title: cleanTitle,
+          summary: cleanSummary,
+          videoUrl: cleanVideo,
+          pdfUrl: cleanPdf,
+          exercisePrompt: cleanExercise,
+          durationMin: cleanDuration,
+        });
+        showToast('success', 'Module modifié avec succès.');
+      } else {
+        await addDoc(collection(db, 'courses', activeCourse.id, 'modules'), {
+          title: cleanTitle,
+          summary: cleanSummary,
+          videoUrl: cleanVideo,
+          pdfUrl: cleanPdf,
+          exercisePrompt: cleanExercise,
+          orderIndex: modules.length,
+          durationMin: cleanDuration,
+          createdAt: serverTimestamp(),
+        });
+        showToast('success', 'Module ajouté au programme.');
+      }
+
+      setEditingModule(null);
       setModTitle('');
       setModSummary('');
       setModVideoUrl('');
@@ -256,11 +378,10 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
       setModPdfName('');
       setModExercise('');
       setShowAddModule(false);
-      showToast('success', 'Module ajouté au programme.');
       await openCourse(activeCourse);
     } catch (err) {
-      console.error('Module create error:', err);
-      showToast('error', 'Erreur lors de l’ajout du module.');
+      console.error('Module save error:', err);
+      showToast('error', 'Erreur lors de l’enregistrement du module.');
     } finally {
       setSavingModule(false);
     }
@@ -270,10 +391,12 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
     if (!activeCourse) return;
     try {
       await deleteDoc(doc(db, 'courses', activeCourse.id, 'modules', moduleId));
+      setConfirmDeleteModuleId(null);
       showToast('success', 'Module retiré.');
       await openCourse(activeCourse);
     } catch (err) {
       console.error('Module delete error:', err);
+      showToast('error', 'Impossible de supprimer ce module.');
     }
   };
 
@@ -370,7 +493,9 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
   });
 
   const activeEnrollment = activeCourse ? enrollments[activeCourse.id] : undefined;
-  const isInstructorOfActive = Boolean(publicProfile && activeCourse && publicProfile.uid === activeCourse.instructorId);
+  const isInstructorOfActive = Boolean(
+    publicProfile && activeCourse && (publicProfile.uid === activeCourse.instructorId || isAdmin)
+  );
 
   return (
     <div className="space-y-6">
@@ -386,7 +511,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
 
         <button
           type="button"
-          onClick={() => (publicProfile ? setShowCreate(true) : openAuthModal('signin'))}
+          onClick={openCreateCourse}
           className="inline-flex items-center gap-2 rounded-full kd-yellow-cta px-5 py-2.5 text-xs font-bold whitespace-nowrap shrink-0"
         >
           <Plus className="h-4 w-4" />
@@ -440,10 +565,17 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setShowAddModule(true)}
+                      onClick={openAddModule}
                       className="rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
                     >
                       Ajouter un module
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditCourse(activeCourse)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-[#191E3B] dark:text-[#FFD43B] hover:bg-slate-50 dark:hover:bg-slate-800"
+                    >
+                      <Pencil className="h-3.5 w-3.5" /> Modifier
                     </button>
                     {confirmDeleteId === activeCourse.id ? (
                       <div className="flex items-center gap-1.5">
@@ -606,14 +738,43 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
                         </button>
                       )}
                       {isInstructorOfActive && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteModule(m.id)}
-                          aria-label="Supprimer le module"
-                          className="rounded-xl border border-slate-300 dark:border-slate-700 p-2 text-slate-500 hover:text-red-500 hover:border-red-300"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        confirmDeleteModuleId === m.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteModule(m.id)}
+                              className="rounded-xl bg-red-600 px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                            >
+                              Confirmer
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteModuleId(null)}
+                              className="rounded-xl border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-[11px]"
+                            >
+                              Annuler
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditModule(m)}
+                              aria-label="Modifier le module"
+                              className="rounded-xl border border-slate-300 dark:border-slate-700 p-2 text-[#191E3B] dark:text-[#FFD43B] hover:bg-slate-50 dark:hover:bg-slate-800"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteModuleId(m.id)}
+                              aria-label="Supprimer le module"
+                              className="rounded-xl border border-slate-300 dark:border-slate-700 p-2 text-slate-500 hover:text-red-500 hover:border-red-300"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )
                       )}
                     </div>
                   </div>
@@ -737,7 +898,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
               </p>
               <button
                 type="button"
-                onClick={() => (publicProfile ? setShowCreate(true) : openAuthModal('signin'))}
+                onClick={openCreateCourse}
                 className="mt-4 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
               >
                 Lancer ma première formation
@@ -748,6 +909,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
               {filteredCourses.map((cr) => {
                 const myEnr = enrollments[cr.id];
                 const fav = favorites.has(`crs_${cr.id}`);
+                const canManage = Boolean(publicProfile && (publicProfile.uid === cr.instructorId || isAdmin));
                 return (
                   <article
                     key={cr.id}
@@ -759,10 +921,10 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
                         onClick={() => openCourse(cr)}
                         className="h-full w-full block text-left"
                       >
-                        <img
-                          src={cr.coverUrl || GENERATED_ASSETS.courseDev}
+                        <SafeImage
+                          src={cr.coverUrl}
+                          fallbackSrc={GENERATED_ASSETS.courseDev}
                           alt={cr.title}
-                          referrerPolicy="no-referrer"
                           className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                       </button>
@@ -812,6 +974,50 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
                           </p>
                         </div>
                       )}
+
+                      {canManage && (
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FFFDF4] dark:bg-slate-900/70 border border-[#EBEBEB] dark:border-slate-800 px-3 py-2">
+                          {confirmDeleteId === cr.id ? (
+                            <div className="flex items-center gap-2 w-full justify-between">
+                              <span className="text-[11px] font-medium text-red-600 dark:text-red-400">Supprimer ?</span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCourse(cr.id)}
+                                  className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                                >
+                                  Confirmer
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                  className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px]"
+                                >
+                                  Annuler
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEditCourse(cr)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#191E3B] dark:text-[#FFD43B] hover:underline"
+                              >
+                                <Pencil className="h-3.5 w-3.5" /> Modifier
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(cr.id)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> Supprimer
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+
                       <div className="mt-4 flex items-center justify-between border-t border-[#EBEBEB] dark:border-slate-800 pt-3.5">
                         <span className="font-mono text-base font-bold text-[#222222] dark:text-white tabular-nums">
                           {cr.isFree ? 'Gratuit' : formatUsd(cr.priceUsd)}
@@ -833,22 +1039,25 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
         </>
       )}
 
-      {/* Create Course Modal */}
+      {/* Create / Edit Course Modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
           <form
-            onSubmit={handleCreateCourse}
-            className="relative w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1118] p-6 sm:p-8 space-y-4"
+            onSubmit={handleSaveCourse}
+            className="relative w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1118] p-6 sm:p-8 space-y-4 my-8"
           >
             <button
               type="button"
-              onClick={() => setShowCreate(false)}
+              onClick={() => {
+                setShowCreate(false);
+                setEditingCourse(null);
+              }}
               className="absolute right-4 top-4 rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X className="h-5 w-5" />
             </button>
             <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-              Nouvelle formation en ligne
+              {editingCourse ? 'Modifier la formation' : 'Nouvelle formation en ligne'}
             </h2>
             <input
               required
@@ -907,45 +1116,71 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
               placeholder="Durée estimée (ex: 6 heures)"
               className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2 text-sm"
             />
-            <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-3 text-xs hover:bg-slate-50 dark:hover:bg-slate-900/50">
-              {uploadingCover ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-              <span>{coverUrl ? 'Image de couverture importée' : 'Importer une couverture (optionnel)'}</span>
-              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleCoverUpload} className="hidden" />
-            </label>
+            <div className="space-y-2">
+              {coverUrl && (
+                <div className="relative aspect-[16/7] overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+                  <SafeImage src={coverUrl} fallbackSrc={GENERATED_ASSETS.courseDev} alt="Aperçu couverture" className="h-full w-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setCoverUrl('')}
+                    className="absolute right-2 top-2 rounded-lg bg-black/70 px-2.5 py-1 text-[11px] text-white"
+                  >
+                    Retirer
+                  </button>
+                </div>
+              )}
+              <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-3 text-xs hover:bg-slate-50 dark:hover:bg-slate-900/50">
+                {uploadingCover ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                <span>{coverUrl ? 'Changer la couverture' : 'Importer une couverture (optionnel)'}</span>
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleCoverUpload} className="hidden" />
+              </label>
+              <input
+                type="url"
+                value={coverUrl}
+                onChange={(e) => setCoverUrl(e.target.value)}
+                placeholder="Ou coller l’URL https:// d’une image de couverture"
+                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2 text-xs"
+              />
+            </div>
             <button
               type="submit"
               disabled={submitting || uploadingCover}
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              Publier la formation
+              {editingCourse ? 'Enregistrer les modifications' : 'Publier la formation'}
             </button>
           </form>
         </div>
       )}
 
-      {/* Add Module Modal */}
+      {/* Add / Edit Module Modal */}
       {showAddModule && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
           <form
-            onSubmit={handleAddModule}
+            onSubmit={handleSaveModule}
             className="relative w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1118] p-6 space-y-3"
           >
             <button
               type="button"
-              onClick={() => setShowAddModule(false)}
+              onClick={() => {
+                setShowAddModule(false);
+                setEditingModule(null);
+              }}
               className="absolute right-4 top-4 rounded-lg p-2 text-slate-500"
             >
               <X className="h-5 w-5" />
             </button>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Ajouter un module</h3>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+              {editingModule ? 'Modifier le module' : 'Ajouter un module'}
+            </h3>
             <input required value={modTitle} onChange={(e) => setModTitle(e.target.value)} placeholder="Titre du module" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm" />
             <textarea rows={2} value={modSummary} onChange={(e) => setModSummary(e.target.value)} placeholder="Résumé du module" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm resize-none" />
             <input type="url" value={modVideoUrl} onChange={(e) => setModVideoUrl(e.target.value)} placeholder="URL vidéo (optionnel)" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm" />
             <div className="space-y-2">
               <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-2.5 text-xs hover:bg-slate-50 dark:hover:bg-slate-900/50">
                 {uploadingPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                <span>{modPdfName ? `Support importé : ${modPdfName}` : 'Importer un PDF ou image de cours (max 5 Mo)'}</span>
+                <span>{modPdfName ? `Support : ${modPdfName}` : 'Importer un PDF ou image de cours (max 5 Mo)'}</span>
                 <input type="file" accept=".pdf,image/jpeg,image/png,image/webp" onChange={handlePdfUpload} className="hidden" />
               </label>
               <input type="url" value={modPdfUrl} onChange={(e) => setModPdfUrl(e.target.value)} placeholder="Ou coller l’URL d’un document PDF" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm" />
@@ -958,7 +1193,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({ onCheckout, initialSea
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] py-2.5 text-sm font-semibold text-white disabled:opacity-60"
             >
               {savingModule && <Loader2 className="h-4 w-4 animate-spin" />}
-              Enregistrer le module
+              {editingModule ? 'Enregistrer les modifications' : 'Enregistrer le module'}
             </button>
           </form>
         </div>

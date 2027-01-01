@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
   increment,
@@ -22,17 +23,21 @@ import {
   Plus,
   Quote,
   Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../lib/firebase';
-import type {
-  ExperienceItem,
-  ProjectItem,
-  PublicProfile,
-  ServiceDoc,
-  TestimonialItem,
+import {
+  type ExperienceItem,
+  PROFESSIONAL_CATEGORIES,
+  type ProjectItem,
+  type PublicProfile,
+  type ServiceDoc,
+  type TestimonialItem,
 } from '../../lib/types';
-import { formatUsd, sanitizeUrl } from '../../lib/utils';
+import { formatUsd, sanitizeUrl, uploadFileToServer } from '../../lib/utils';
+import { SafeAvatar } from '../ui/SafeImage';
 
 interface PortfolioViewProps {
   targetUsername?: string | null;
@@ -40,16 +45,25 @@ interface PortfolioViewProps {
 }
 
 export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, onContactUser }) => {
-  const { publicProfile, refreshProfile } = useAuth();
+  const { publicProfile, isAdmin, refreshProfile } = useAuth();
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [userServices, setUserServices] = useState<ServiceDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [copied, setCopied] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+  const [confirmResetPortfolio, setConfirmResetPortfolio] = useState(false);
+  const [confirmDeleteServiceId, setConfirmDeleteServiceId] = useState<string | null>(null);
 
   // Edit drafts
+  const [displayName, setDisplayName] = useState('');
+  const [category, setCategory] = useState<string>(PROFESSIONAL_CATEGORIES[0]);
+  const [city, setCity] = useState('');
+  const [country, setCountry] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
   const [bio, setBio] = useState('');
   const [websiteUrl, setWebsiteUrl] = useState('');
   const [skillsText, setSkillsText] = useState('');
@@ -78,6 +92,11 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, on
         setProfile(loaded);
 
         if (loaded) {
+          setDisplayName(loaded.displayName || '');
+          setCategory(loaded.category || PROFESSIONAL_CATEGORIES[0]);
+          setCity(loaded.city || '');
+          setCountry(loaded.country || '');
+          setPhotoUrl(loaded.photoUrl || '');
           setBio(loaded.bio || '');
           setWebsiteUrl(loaded.websiteUrl || '');
           setSkillsText((loaded.skills || []).join(', '));
@@ -120,10 +139,37 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, on
 
   const isOwn = Boolean(publicProfile && profile && publicProfile.uid === profile.uid);
 
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPhoto(true);
+    setErrorNotice(null);
+    try {
+      const up = await uploadFileToServer(file);
+      setPhotoUrl(up.url);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : 'Erreur lors du téléversement de la photo.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!publicProfile || !isOwn) return;
+    const cleanName = displayName.trim();
+    if (cleanName.length < 2) {
+      setErrorNotice('Le nom affiché doit contenir au moins 2 caractères.');
+      return;
+    }
     setSaving(true);
+    setErrorNotice(null);
     try {
+      const cleanCategory = category.trim() || PROFESSIONAL_CATEGORIES[0];
+      const cleanCity = city.trim();
+      const cleanCountry = country.trim();
+      const cleanPhoto = sanitizeUrl(photoUrl);
+      const cleanBio = bio.trim();
+      const cleanWebsite = sanitizeUrl(websiteUrl);
       const skills = skillsText
         .split(',')
         .map((s) => s.trim())
@@ -133,8 +179,13 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, on
       const cleanProjects = projects.filter((p) => p.title.trim()).slice(0, 24);
       const cleanTestimonials = testimonials.filter((t) => t.author.trim() && t.quote.trim()).slice(0, 20);
       await updateDoc(doc(db, 'publicProfiles', publicProfile.uid), {
-        bio: bio.trim(),
-        websiteUrl: sanitizeUrl(websiteUrl),
+        displayName: cleanName,
+        category: cleanCategory,
+        city: cleanCity,
+        country: cleanCountry,
+        photoUrl: cleanPhoto,
+        bio: cleanBio,
+        websiteUrl: cleanWebsite,
         skills,
         availableForHire,
         experiences: cleanExperiences,
@@ -147,8 +198,13 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, on
         prev
           ? {
               ...prev,
-              bio: bio.trim(),
-              websiteUrl: sanitizeUrl(websiteUrl),
+              displayName: cleanName,
+              category: cleanCategory,
+              city: cleanCity,
+              country: cleanCountry,
+              photoUrl: cleanPhoto,
+              bio: cleanBio,
+              websiteUrl: cleanWebsite,
               skills,
               availableForHire,
               experiences: cleanExperiences,
@@ -162,8 +218,71 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, on
       window.setTimeout(() => setSavedNotice(null), 3000);
     } catch (err) {
       console.error('Save portfolio error:', err);
+      setErrorNotice('Impossible d’enregistrer le portfolio. Vérifiez votre connexion et que votre e-mail est vérifié.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleResetPortfolio = async () => {
+    if (!publicProfile || !isOwn) return;
+    setSaving(true);
+    setErrorNotice(null);
+    try {
+      await updateDoc(doc(db, 'publicProfiles', publicProfile.uid), {
+        bio: '',
+        websiteUrl: '',
+        skills: [],
+        availableForHire: false,
+        experiences: [],
+        projects: [],
+        testimonials: [],
+        updatedAt: serverTimestamp(),
+      });
+      await refreshProfile();
+      setBio('');
+      setWebsiteUrl('');
+      setSkillsText('');
+      setAvailableForHire(false);
+      setExperiences([]);
+      setProjects([]);
+      setTestimonials([]);
+      setProfile((prev) =>
+        prev
+          ? {
+              ...prev,
+              bio: '',
+              websiteUrl: '',
+              skills: [],
+              availableForHire: false,
+              experiences: [],
+              projects: [],
+              testimonials: [],
+            }
+          : prev
+      );
+      setConfirmResetPortfolio(false);
+      setEditing(false);
+      setSavedNotice('Contenu du portfolio vidé avec succès.');
+      window.setTimeout(() => setSavedNotice(null), 3000);
+    } catch (err) {
+      console.error('Reset portfolio error:', err);
+      setErrorNotice('Impossible de vider le portfolio pour le moment.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteUserService = async (serviceId: string) => {
+    try {
+      await deleteDoc(doc(db, 'services', serviceId));
+      setUserServices((prev) => prev.filter((s) => s.id !== serviceId));
+      setConfirmDeleteServiceId(null);
+      setSavedNotice('Service supprimé.');
+      window.setTimeout(() => setSavedNotice(null), 3000);
+    } catch (err) {
+      console.error('Delete service from portfolio error:', err);
+      setErrorNotice('Impossible de supprimer ce service.');
     }
   };
 
@@ -207,21 +326,21 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, on
         </div>
       )}
 
+      {errorNotice && (
+        <div className="rounded-xl border border-red-300 dark:border-red-900 bg-red-50 dark:bg-red-950/30 px-4 py-2.5 text-xs font-medium text-red-700 dark:text-red-300">
+          {errorNotice}
+        </div>
+      )}
+
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1118] p-6 sm:p-8">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
           <div className="flex items-start gap-5">
-            {profile.photoUrl ? (
-              <img
-                src={profile.photoUrl}
-                alt={profile.displayName}
-                referrerPolicy="no-referrer"
-                className="h-20 w-20 rounded-2xl object-cover shrink-0 border border-slate-200 dark:border-slate-700"
-              />
-            ) : (
-              <div className="h-20 w-20 rounded-2xl bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center text-2xl font-bold shrink-0">
-                {profile.displayName.slice(0, 2).toUpperCase()}
-              </div>
-            )}
+            <SafeAvatar
+              src={profile.photoUrl}
+              name={profile.displayName}
+              className="h-20 w-20 rounded-2xl object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+              fallbackClassName="h-20 w-20 rounded-2xl bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center text-2xl font-bold shrink-0"
+            />
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
@@ -288,10 +407,82 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, on
 
         {editing ? (
           <div className="mt-6 space-y-5 border-t border-slate-200 dark:border-slate-800 pt-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <SafeAvatar
+                src={photoUrl}
+                name={displayName || profile.displayName}
+                className="h-16 w-16 rounded-2xl object-cover shrink-0 border border-slate-200 dark:border-slate-700"
+                fallbackClassName="h-16 w-16 rounded-2xl bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center text-lg font-bold shrink-0"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800">
+                  {uploadingPhoto ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                  <span>{photoUrl ? 'Changer la photo' : 'Importer une photo'}</span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoUpload} className="hidden" />
+                </label>
+                {photoUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setPhotoUrl('')}
+                    className="inline-flex items-center gap-1 rounded-xl border border-red-200 dark:border-red-900/60 px-3 py-2 text-xs font-medium text-red-600 dark:text-red-400"
+                  >
+                    <X className="h-3.5 w-3.5" /> Retirer
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium mb-1.5">Nom affiché</label>
+                <input
+                  type="text"
+                  minLength={2}
+                  maxLength={100}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1.5">Métier / Catégorie</label>
+                <select
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#141722] px-3.5 py-2 text-sm"
+                >
+                  {PROFESSIONAL_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1.5">Ville</label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium mb-1.5">Pays</label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2 text-sm"
+                />
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-medium mb-1.5">Présentation</label>
               <textarea
                 rows={3}
+                maxLength={1200}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2 text-sm"
@@ -504,15 +695,46 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, on
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1D4ED8]"
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              Enregistrer mon portfolio
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving || uploadingPhoto}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#2563EB] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
+              >
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                Enregistrer mon portfolio
+              </button>
+
+              {confirmResetPortfolio ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-red-600 dark:text-red-400 font-medium">Vider tout le portfolio ?</span>
+                  <button
+                    type="button"
+                    onClick={handleResetPortfolio}
+                    disabled={saving}
+                    className="rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white"
+                  >
+                    Confirmer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetPortfolio(false)}
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs"
+                  >
+                    Annuler
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetPortfolio(true)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline"
+                >
+                  <Trash2 className="h-3.5 w-3.5" /> Vider le contenu du portfolio
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="mt-6 space-y-6 border-t border-slate-200 dark:border-slate-800 pt-6">
@@ -577,12 +799,43 @@ export const PortfolioView: React.FC<PortfolioViewProps> = ({ targetUsername, on
           ) : (
             <div className="mt-4 space-y-3">
               {userServices.map((s) => (
-                <div key={s.id} className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3 last:border-0">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white">{s.title}</p>
+                <div key={s.id} className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3 last:border-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{s.title}</p>
                     <p className="text-xs text-slate-500">{s.category} · {s.deliveryDays} jours</p>
                   </div>
-                  <span className="font-mono text-sm font-bold tabular-nums">{formatUsd(s.priceUsd)}</span>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-mono text-sm font-bold tabular-nums">{formatUsd(s.priceUsd)}</span>
+                    {(isOwn || isAdmin) && (
+                      confirmDeleteServiceId === s.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUserService(s.id)}
+                            className="rounded-lg bg-red-600 px-2 py-1 text-[11px] font-semibold text-white"
+                          >
+                            Confirmer
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteServiceId(null)}
+                            className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px]"
+                          >
+                            Annuler
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteServiceId(s.id)}
+                          aria-label="Supprimer ce service"
+                          className="rounded-lg p-1.5 text-slate-400 hover:text-red-500"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )
+                    )}
+                  </div>
                 </div>
               ))}
             </div>

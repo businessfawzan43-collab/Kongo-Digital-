@@ -8,6 +8,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  ArrowLeft,
   Bell,
   BookOpen,
   Briefcase,
@@ -60,6 +61,7 @@ const AppShell: React.FC = () => {
   const { publicProfile, isAdmin, openAuthModal, logout } = useAuth();
   const [darkMode, setDarkMode] = useState(false);
   const [view, setView] = useState<AppView>('landing');
+  const [viewHistory, setViewHistory] = useState<{ view: AppView; portfolioUsername: string | null }[]>([]);
   const [searchIntent, setSearchIntent] = useState<SearchIntent | null>(null);
   const [portfolioUsername, setPortfolioUsername] = useState<string | null>(null);
   const [contactTarget, setContactTarget] = useState<{ uid: string; name: string } | null>(null);
@@ -156,7 +158,34 @@ const AppShell: React.FC = () => {
     };
   }, [view]);
 
+  const pushHistory = (prevView: AppView, prevUsername: string | null) => {
+    setViewHistory((prev) => [...prev.slice(-19), { view: prevView, portfolioUsername: prevUsername }]);
+    try {
+      window.history.pushState({ kdView: prevView }, '');
+    } catch {
+      // ignore sandboxed iframe history restrictions
+    }
+  };
+
+  useEffect(() => {
+    const onPopState = () => {
+      setViewHistory((prev) => {
+        if (prev.length === 0) return prev;
+        const previous = prev[prev.length - 1];
+        setPortfolioUsername(previous.portfolioUsername);
+        setView(previous.view);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return prev.slice(0, -1);
+      });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const navigate = (next: AppView, intent?: SearchIntent) => {
+    if (next !== view) {
+      pushHistory(view, portfolioUsername);
+    }
     setView(next);
     setSearchIntent(intent || null);
     setMobileMenuOpen(false);
@@ -164,7 +193,26 @@ const AppShell: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const goBack = () => {
+    setMobileMenuOpen(false);
+    if (viewHistory.length === 0) {
+      setView('landing');
+      setPortfolioUsername(null);
+      setSearchIntent(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    const previous = viewHistory[viewHistory.length - 1];
+    setViewHistory((prev) => prev.slice(0, -1));
+    setPortfolioUsername(previous.portfolioUsername);
+    setView(previous.view);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const openPortfolio = (username: string) => {
+    if (view !== 'portfolio' || portfolioUsername !== username) {
+      pushHistory(view, portfolioUsername);
+    }
     setPortfolioUsername(username);
     setView('portfolio');
     setMobileMenuOpen(false);
@@ -174,6 +222,9 @@ const AppShell: React.FC = () => {
     if (!publicProfile) {
       openAuthModal('signin');
       return;
+    }
+    if (view !== 'messages') {
+      pushHistory(view, portfolioUsername);
     }
     setContactTarget({ uid, name });
     setView('messages');
@@ -366,6 +417,16 @@ const AppShell: React.FC = () => {
                 >
                   <Menu className="h-5 w-5" />
                 </button>
+                <button
+                  type="button"
+                  onClick={goBack}
+                  aria-label="Retour à la page précédente"
+                  title="Retour à la page précédente"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#FFC400]/60 bg-[#FFF8DC] dark:bg-[#FFC400]/15 px-3 py-1.5 text-xs font-bold text-[#191E3B] dark:text-[#FFD43B] hover:bg-[#FFE98A] dark:hover:bg-[#FFC400]/25 transition-colors shrink-0 shadow-xs"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Retour</span>
+                </button>
                 <span className="text-sm font-semibold text-[#222222] dark:text-white truncate">
                   {navItems.find((i) => i.id === view)?.label || 'KONGO DIGITAL'}
                 </span>
@@ -473,6 +534,19 @@ const AppShell: React.FC = () => {
             </main>
           </div>
         </div>
+      )}
+
+      {view !== 'landing' && (
+        <button
+          type="button"
+          onClick={goBack}
+          aria-label="Retourner à la page précédente"
+          title="Page précédente"
+          className="no-print fixed bottom-5 left-5 z-40 inline-flex items-center gap-1.5 rounded-full border border-[#FFC400]/70 bg-white/95 dark:bg-[#191E3B]/95 backdrop-blur-md px-3.5 py-2 text-xs font-bold text-[#191E3B] dark:text-[#FFD43B] shadow-lg hover:bg-[#FFF6CC] dark:hover:bg-[#191E3B] transition-all active:scale-95"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          <span>Page précédente</span>
+        </button>
       )}
 
       <AuthModal onSuccess={() => navigate('dashboard')} />

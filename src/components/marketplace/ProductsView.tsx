@@ -8,6 +8,7 @@ import {
   limit,
   query,
   serverTimestamp,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import {
@@ -15,6 +16,7 @@ import {
   Heart,
   Loader2,
   Lock,
+  Pencil,
   Plus,
   Search,
   ShoppingBag,
@@ -41,6 +43,7 @@ import {
   uploadFileToServer,
 } from '../../lib/utils';
 import type { CheckoutItem } from '../checkout/CheckoutModal';
+import { SafeImage } from '../ui/SafeImage';
 
 interface ProductsViewProps {
   onCheckout: (item: CheckoutItem) => void;
@@ -57,7 +60,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   initialCategory,
   initialMaxPrice,
 }) => {
-  const { publicProfile, openAuthModal } = useAuth();
+  const { publicProfile, isAdmin, openAuthModal } = useAuth();
   const [products, setProducts] = useState<ProductDoc[]>([]);
   const [myPurchases, setMyPurchases] = useState<OrderDoc[]>([]);
   const [tab, setTab] = useState<'catalog' | 'purchases' | 'seller'>('catalog');
@@ -79,11 +82,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   });
   const [cart, setCart] = useState<ProductDoc[]>([]);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<ProductDoc | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [detailProduct, setDetailProduct] = useState<ProductDoc | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Create form
+  // Create / Edit form
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<string>(PRODUCT_CATEGORIES[0]);
@@ -167,7 +172,43 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     }
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateProduct = () => {
+    if (!publicProfile) {
+      openAuthModal('signin');
+      return;
+    }
+    setEditingProduct(null);
+    setTitle('');
+    setDescription('');
+    setCategory(PRODUCT_CATEGORIES[0]);
+    setPriceUsd('15');
+    setFileFormat('PDF');
+    setCoverUrl('');
+    setDeliverableMeta(null);
+    setHasStockLimit(false);
+    setStock('100');
+    setError(null);
+    setShowCreate(true);
+  };
+
+  const openEditProduct = (p: ProductDoc) => {
+    setDetailProduct(null);
+    setConfirmDeleteId(null);
+    setEditingProduct(p);
+    setTitle(p.title);
+    setDescription(p.description);
+    setCategory(p.category || PRODUCT_CATEGORIES[0]);
+    setPriceUsd(String(p.priceUsd));
+    setFileFormat(p.fileFormat || 'PDF');
+    setCoverUrl(p.coverUrl || '');
+    setDeliverableMeta(null);
+    setHasStockLimit(Boolean(p.hasStockLimit));
+    setStock(String(p.hasStockLimit ? p.stock : 100));
+    setError(null);
+    setShowCreate(true);
+  };
+
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!publicProfile) {
       openAuthModal('signin');
@@ -181,53 +222,109 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     setSubmitting(true);
     setError(null);
     try {
-      const created = await addDoc(collection(db, 'products'), {
-        sellerId: publicProfile.uid,
-        sellerName: publicProfile.displayName,
-        sellerUsername: publicProfile.username,
-        title: title.trim(),
-        description: description.trim(),
-        category,
-        priceUsd: Math.round(price * 100) / 100,
-        coverUrl: sanitizeUrl(coverUrl),
-        fileFormat: fileFormat.trim() || 'PDF',
-        fileSizeLabel: deliverableMeta ? `${(deliverableMeta.sizeBytes / 1024).toFixed(0)} Ko` : 'Numérique',
-        deliveryFileName: deliverableMeta?.originalName || `${title.trim().slice(0, 40)}.${fileFormat.toLowerCase()}`,
-        hasStockLimit,
-        stock: hasStockLimit ? Math.max(0, Number(stock) || 0) : 99999,
-        salesCount: 0,
-        active: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const cleanTitle = title.trim();
+      const cleanDesc = description.trim();
+      const cleanPrice = Math.round(price * 100) / 100;
+      const cleanCover = sanitizeUrl(coverUrl);
+      const cleanFormat = fileFormat.trim() || 'PDF';
+      const cleanStock = hasStockLimit ? Math.max(0, Number(stock) || 0) : 99999;
 
-      if (deliverableMeta) {
-        const regRes = await fetch('/api/products/register-deliverable', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            productId: created.id,
-            storedName: deliverableMeta.storedName,
-            originalName: deliverableMeta.originalName,
-            sellerId: publicProfile.uid,
-            mimeType: deliverableMeta.mimeType,
-            sizeBytes: deliverableMeta.sizeBytes,
-          }),
+      if (editingProduct) {
+        const cleanSizeLabel = deliverableMeta
+          ? `${(deliverableMeta.sizeBytes / 1024).toFixed(0)} Ko`
+          : editingProduct.fileSizeLabel || 'Numérique';
+        const cleanDeliveryName = deliverableMeta
+          ? deliverableMeta.originalName
+          : editingProduct.deliveryFileName || `${cleanTitle.slice(0, 40)}.${cleanFormat.toLowerCase()}`;
+
+        await updateDoc(doc(db, 'products', editingProduct.id), {
+          title: cleanTitle,
+          description: cleanDesc,
+          category,
+          priceUsd: cleanPrice,
+          coverUrl: cleanCover,
+          fileFormat: cleanFormat,
+          fileSizeLabel: cleanSizeLabel,
+          deliveryFileName: cleanDeliveryName,
+          hasStockLimit,
+          stock: cleanStock,
+          active: editingProduct.active,
+          updatedAt: serverTimestamp(),
         });
-        if (!regRes.ok) {
-          showNotice('Produit publié, mais le fichier livrable n’a pas pu être enregistré.');
+
+        if (deliverableMeta) {
+          const regRes = await fetch('/api/products/register-deliverable', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              productId: editingProduct.id,
+              storedName: deliverableMeta.storedName,
+              originalName: deliverableMeta.originalName,
+              sellerId: editingProduct.sellerId,
+              mimeType: deliverableMeta.mimeType,
+              sizeBytes: deliverableMeta.sizeBytes,
+            }),
+          });
+          if (!regRes.ok) {
+            showNotice('Produit modifié, mais le nouveau fichier livrable n’a pas pu être enregistré.');
+          }
         }
+        showNotice('Produit modifié avec succès.');
+      } else {
+        const created = await addDoc(collection(db, 'products'), {
+          sellerId: publicProfile.uid,
+          sellerName: publicProfile.displayName,
+          sellerUsername: publicProfile.username,
+          title: cleanTitle,
+          description: cleanDesc,
+          category,
+          priceUsd: cleanPrice,
+          coverUrl: cleanCover,
+          fileFormat: cleanFormat,
+          fileSizeLabel: deliverableMeta ? `${(deliverableMeta.sizeBytes / 1024).toFixed(0)} Ko` : 'Numérique',
+          deliveryFileName: deliverableMeta?.originalName || `${cleanTitle.slice(0, 40)}.${cleanFormat.toLowerCase()}`,
+          hasStockLimit,
+          stock: cleanStock,
+          salesCount: 0,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        if (deliverableMeta) {
+          const regRes = await fetch('/api/products/register-deliverable', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              productId: created.id,
+              storedName: deliverableMeta.storedName,
+              originalName: deliverableMeta.originalName,
+              sellerId: publicProfile.uid,
+              mimeType: deliverableMeta.mimeType,
+              sizeBytes: deliverableMeta.sizeBytes,
+            }),
+          });
+          if (!regRes.ok) {
+            showNotice('Produit publié, mais le fichier livrable n’a pas pu être enregistré.');
+          }
+        }
+        showNotice('Produit numérique publié dans la boutique.');
       }
 
       setShowCreate(false);
+      setEditingProduct(null);
       setTitle('');
       setDescription('');
       setCoverUrl('');
       setDeliverableMeta(null);
-      showNotice('Produit numérique publié dans la boutique.');
       await loadData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'products');
+      setError(
+        err instanceof Error && err.message.includes('permission')
+          ? 'Accès refusé. Vérifiez que votre e-mail est bien vérifié.'
+          : 'Impossible d’enregistrer ce produit.'
+      );
+      handleFirestoreError(err, editingProduct ? OperationType.UPDATE : OperationType.CREATE, 'products');
     } finally {
       setSubmitting(false);
     }
@@ -237,6 +334,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     try {
       await deleteDoc(doc(db, 'products', productId));
       setProducts((prev) => prev.filter((p) => p.id !== productId));
+      setDetailProduct(null);
+      setConfirmDeleteId(null);
       showNotice('Produit supprimé de la boutique.');
     } catch (err) {
       console.error('Delete product error:', err);
@@ -320,7 +419,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
         <button
           type="button"
-          onClick={() => (publicProfile ? setShowCreate(true) : openAuthModal('signin'))}
+          onClick={openCreateProduct}
           className="inline-flex items-center gap-2 rounded-full kd-yellow-cta px-5 py-2.5 text-xs font-bold transition-transform active:scale-[0.98] whitespace-nowrap shrink-0"
         >
           <Plus className="h-4 w-4" />
@@ -509,7 +608,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           </p>
           <button
             type="button"
-            onClick={() => (publicProfile ? setShowCreate(true) : openAuthModal('signin'))}
+            onClick={openCreateProduct}
             className="mt-4 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
           >
             Publier un produit
@@ -519,6 +618,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-7">
           {visibleProducts.map((p) => {
             const fav = favorites.has(`prd_${p.id}`);
+            const canManage = Boolean(publicProfile && (publicProfile.uid === p.sellerId || isAdmin));
             return (
               <article
                 key={p.id}
@@ -527,13 +627,16 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 <div className="relative aspect-[4/3] overflow-hidden bg-[#FFF8DC] dark:bg-slate-900 kd-image-shine">
                   <button
                     type="button"
-                    onClick={() => setDetailProduct(p)}
+                    onClick={() => {
+                      setConfirmDeleteId(null);
+                      setDetailProduct(p);
+                    }}
                     className="h-full w-full block text-left"
                   >
-                    <img
-                      src={p.coverUrl || GENERATED_ASSETS.productDesign}
+                    <SafeImage
+                      src={p.coverUrl}
+                      fallbackSrc={GENERATED_ASSETS.productDesign}
                       alt={p.title}
-                      referrerPolicy="no-referrer"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </button>
@@ -553,7 +656,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   </p>
                   <button
                     type="button"
-                    onClick={() => setDetailProduct(p)}
+                    onClick={() => {
+                      setConfirmDeleteId(null);
+                      setDetailProduct(p);
+                    }}
                     className="mt-1 text-left text-[16px] font-semibold text-[#222222] dark:text-white line-clamp-1 hover:text-[#FF385C] dark:hover:text-[#FF5A78]"
                   >
                     {p.title}
@@ -561,6 +667,50 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   <p className="mt-1.5 text-sm text-[#6A6A6A] dark:text-slate-400 line-clamp-2 flex-1">
                     {p.description}
                   </p>
+
+                  {canManage && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FFFDF4] dark:bg-slate-900/70 border border-[#EBEBEB] dark:border-slate-800 px-3 py-2">
+                      {confirmDeleteId === p.id ? (
+                        <div className="flex items-center gap-2 w-full justify-between">
+                          <span className="text-[11px] font-medium text-red-600 dark:text-red-400">Supprimer ?</span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteProduct(p.id)}
+                              className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                            >
+                              Confirmer
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px]"
+                            >
+                              Annuler
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditProduct(p)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#191E3B] dark:text-[#FFD43B] hover:underline"
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Modifier
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(p.id)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Supprimer
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   <div className="mt-4 flex items-center justify-between border-t border-[#EBEBEB] dark:border-slate-800 pt-3.5">
                     <div>
                       <p className="font-mono text-base font-bold tabular-nums text-[#222222] dark:text-white">
@@ -569,15 +719,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       <p className="text-[11px] text-[#6A6A6A] dark:text-slate-400">{p.sellerName}</p>
                     </div>
                     <div className="flex gap-2">
-                      {tab === 'seller' && publicProfile?.uid === p.sellerId ? (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteProduct(p.id)}
-                          className="rounded-full border border-red-300 dark:border-red-900 px-3.5 py-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30"
-                        >
-                          Supprimer
-                        </button>
-                      ) : (
+                      {!(tab === 'seller' && canManage) && (
                         <>
                           <button
                             type="button"
@@ -628,10 +770,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-12">
               <div className="md:col-span-7 p-6 sm:p-7 space-y-4">
                 <div className="aspect-[16/10] overflow-hidden rounded-2xl bg-[#F7F7F7] dark:bg-slate-900">
-                  <img
-                    src={detailProduct.coverUrl || GENERATED_ASSETS.productDesign}
+                  <SafeImage
+                    src={detailProduct.coverUrl}
+                    fallbackSrc={GENERATED_ASSETS.productDesign}
                     alt={detailProduct.title}
-                    referrerPolicy="no-referrer"
                     className="h-full w-full object-cover"
                   />
                 </div>
@@ -698,6 +840,49 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   >
                     Ajouter au panier
                   </button>
+
+                  {publicProfile && (publicProfile.uid === detailProduct.sellerId || isAdmin) && (
+                    <div className="pt-3 border-t border-[#EBEBEB] dark:border-slate-800 flex items-center justify-between gap-2">
+                      {confirmDeleteId === detailProduct.id ? (
+                        <div className="flex items-center gap-2 w-full justify-between">
+                          <span className="text-xs font-medium text-red-600 dark:text-red-400">Confirmer ?</span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteProduct(detailProduct.id)}
+                              className="rounded-full bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
+                            >
+                              Supprimer
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-full border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                            >
+                              Annuler
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditProduct(detailProduct)}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#191E3B] dark:text-[#FFD43B] hover:underline"
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Modifier le produit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(detailProduct.id)}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Supprimer
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -705,22 +890,25 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         </div>
       )}
 
-      {/* Create Product Modal */}
+      {/* Create / Edit Product Modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
           <form
-            onSubmit={handleCreate}
+            onSubmit={handleSaveProduct}
             className="relative w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1118] p-6 sm:p-8 space-y-4 my-8"
           >
             <button
               type="button"
-              onClick={() => setShowCreate(false)}
+              onClick={() => {
+                setShowCreate(false);
+                setEditingProduct(null);
+              }}
               className="absolute right-4 top-4 rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
               <X className="h-5 w-5" />
             </button>
             <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-              Mettre en vente un produit numérique
+              {editingProduct ? 'Modifier le produit numérique' : 'Mettre en vente un produit numérique'}
             </h2>
 
             {error && <p className="text-xs text-red-500">{error}</p>}
@@ -783,18 +971,45 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               </span>
             </div>
 
+            {coverUrl && (
+              <div className="relative aspect-[16/7] overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+                <SafeImage src={coverUrl} fallbackSrc={GENERATED_ASSETS.productDesign} alt="Aperçu couverture" className="h-full w-full object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setCoverUrl('')}
+                  className="absolute right-2 top-2 rounded-lg bg-black/70 px-2.5 py-1 text-[11px] text-white"
+                >
+                  Retirer
+                </button>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-3 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">
                 <Upload className="h-4 w-4" />
-                <span>{coverUrl ? 'Couverture importée' : 'Importer couverture'}</span>
+                <span>{coverUrl ? 'Changer la couverture' : 'Importer couverture'}</span>
                 <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleCoverUpload} className="hidden" />
               </label>
               <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-3 text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">
                 <Upload className="h-4 w-4" />
-                <span>{deliverableMeta ? deliverableMeta.originalName.slice(0, 22) : 'Importer fichier protégé (PDF/ZIP)'}</span>
+                <span>
+                  {deliverableMeta
+                    ? deliverableMeta.originalName.slice(0, 22)
+                    : editingProduct
+                      ? 'Remplacer le fichier livrable (optionnel)'
+                      : 'Importer fichier protégé (PDF/ZIP)'}
+                </span>
                 <input type="file" accept=".pdf,.zip,image/jpeg,image/png,image/webp" onChange={handleDeliverableUpload} className="hidden" />
               </label>
             </div>
+
+            <input
+              type="url"
+              value={coverUrl}
+              onChange={(e) => setCoverUrl(e.target.value)}
+              placeholder="Ou coller l’URL https:// d’une image de couverture"
+              className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2 text-xs text-slate-900 dark:text-white"
+            />
 
             <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
               <input
@@ -820,7 +1035,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] px-5 py-3 text-sm font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-60"
             >
               {(submitting || uploading) && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>Publier le produit</span>
+              <span>{editingProduct ? 'Enregistrer les modifications' : 'Publier le produit'}</span>
             </button>
           </form>
         </div>

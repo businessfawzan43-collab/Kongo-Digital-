@@ -38,6 +38,7 @@ import {
 } from '../../lib/types';
 import { formatUsd, GENERATED_ASSETS } from '../../lib/utils';
 import { BrandLogo } from '../ui/BrandLogo';
+import { SafeAvatar, SafeImage } from '../ui/SafeImage';
 
 export interface SearchIntent {
   query: string;
@@ -298,11 +299,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <section id="top" className="relative overflow-hidden bg-[#191E3B]">
         <div className="absolute inset-0">
           {heroSlides.map((slide, idx) => (
-            <img
+            <SafeImage
               key={slide.src}
               src={slide.src}
+              fallbackSrc={GENERATED_ASSETS.heroAlt}
               alt={slide.alt}
-              referrerPolicy="no-referrer"
+              loading={idx === 0 ? 'eager' : 'lazy'}
               className={`absolute inset-0 h-full w-full object-cover kd-ken-burns transition-opacity duration-1000 ${
                 idx === heroSlide ? 'opacity-100' : 'opacity-0'
               }`}
@@ -351,10 +353,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onClick={() => onNavigate('products')}
                 className="kd-float-slow kd-image-shine rounded-2xl overflow-hidden border-2 border-[#FFC400]/70 shadow-2xl aspect-[4/3] bg-white"
               >
-                <img
+                <SafeImage
                   src={GENERATED_ASSETS.productDesign}
+                  fallbackSrc={GENERATED_ASSETS.hero}
                   alt="Produits numériques"
-                  referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
                 />
               </button>
@@ -363,10 +365,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onClick={() => onNavigate('services')}
                 className="kd-float-delayed kd-image-shine rounded-2xl overflow-hidden border-2 border-white/50 shadow-2xl aspect-[4/3] mt-8 bg-white"
               >
-                <img
+                <SafeImage
                   src={GENERATED_ASSETS.serviceMedia}
+                  fallbackSrc={GENERATED_ASSETS.hero}
                   alt="Services freelances"
-                  referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
                 />
               </button>
@@ -375,10 +377,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onClick={() => onNavigate('courses')}
                 className="col-span-2 kd-float-slow kd-image-shine rounded-2xl overflow-hidden border-2 border-[#FFC400]/60 shadow-2xl aspect-[16/7] bg-white"
               >
-                <img
+                <SafeImage
                   src={GENERATED_ASSETS.courseDev}
+                  fallbackSrc={GENERATED_ASSETS.hero}
                   alt="Formations en ligne"
-                  referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
                 />
               </button>
@@ -569,10 +571,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="group text-left flex flex-col"
               >
                 <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#FFF8DC] dark:bg-[#141722] kd-card-shadow kd-image-shine">
-                  <img
+                  <SafeImage
                     src={card.img}
+                    fallbackSrc={GENERATED_ASSETS.hero}
                     alt={card.title}
-                    referrerPolicy="no-referrer"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 </div>
@@ -702,10 +704,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     className="group cursor-pointer flex flex-col"
                   >
                     <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#F7F7F7] dark:bg-[#141722]">
-                      <img
-                        src={s.coverUrl || GENERATED_ASSETS.serviceMedia}
+                      <SafeImage
+                        src={s.coverUrl}
+                        fallbackSrc={GENERATED_ASSETS.serviceMedia}
                         alt={s.title}
-                        referrerPolicy="no-referrer"
                         className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
                       <button
@@ -798,10 +800,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       className="group cursor-pointer flex flex-col"
                     >
                       <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#F7F7F7] dark:bg-[#141722]">
-                        <img
-                          src={p.coverUrl || GENERATED_ASSETS.productDesign}
+                        <SafeImage
+                          src={p.coverUrl}
+                          fallbackSrc={GENERATED_ASSETS.productDesign}
                           alt={p.title}
-                          referrerPolicy="no-referrer"
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
                         <button
@@ -880,10 +882,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       className="group cursor-pointer flex flex-col"
                     >
                       <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#F7F7F7] dark:bg-[#141722]">
-                        <img
-                          src={cr.coverUrl || GENERATED_ASSETS.courseDev}
+                        <SafeImage
+                          src={cr.coverUrl}
+                          fallbackSrc={GENERATED_ASSETS.courseDev}
                           alt={cr.title}
-                          referrerPolicy="no-referrer"
                           className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
                         <button
@@ -961,18 +963,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   className="text-left rounded-2xl border border-[#EBEBEB] dark:border-slate-800 bg-white dark:bg-[#141722] p-5 kd-card-shadow"
                 >
                   <div className="flex items-center gap-3.5">
-                    {c.photoUrl ? (
-                      <img
-                        src={c.photoUrl}
-                        alt={c.displayName}
-                        referrerPolicy="no-referrer"
-                        className="h-12 w-12 rounded-full object-cover shrink-0"
-                      />
-                    ) : (
-                      <div className="h-12 w-12 rounded-full bg-[#191E3B] dark:bg-[#FF385C]/20 text-white dark:text-[#FF5A78] flex items-center justify-center font-bold shrink-0">
-                        {c.displayName.slice(0, 2).toUpperCase()}
-                      </div>
-                    )}
+                    <SafeAvatar
+                      src={c.photoUrl}
+                      name={c.displayName}
+                      className="h-12 w-12 rounded-full object-cover shrink-0"
+                      fallbackClassName="h-12 w-12 rounded-full bg-[#191E3B] dark:bg-[#FF385C]/20 text-white dark:text-[#FF5A78] flex items-center justify-center font-bold shrink-0"
+                    />
                     <div className="min-w-0">
                       <p className="font-semibold text-sm text-[#222222] dark:text-white truncate">
                         {c.displayName}

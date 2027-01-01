@@ -5,6 +5,7 @@ import { formatAuthError } from '../../lib/firebase';
 import { AFRICAN_COUNTRIES, PROFESSIONAL_CATEGORIES } from '../../lib/types';
 import { slugifyUsername, uploadFileToServer } from '../../lib/utils';
 import { BrandLogo } from '../ui/BrandLogo';
+import { SafeAvatar } from '../ui/SafeImage';
 
 interface AuthModalProps {
   onSuccess?: () => void;
@@ -204,11 +205,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onSuccess }) => {
             <div className="flex items-center gap-4">
               <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
                 {photoUrl ? (
-                  <img
+                  <SafeAvatar
                     src={photoUrl}
-                    alt="Photo de profil"
-                    referrerPolicy="no-referrer"
+                    name={username || firebaseUser?.displayName || 'KD'}
                     className="h-full w-full object-cover"
+                    fallbackClassName="h-full w-full bg-[#191E3B] text-[#FFD43B] flex items-center justify-center text-sm font-bold"
                   />
                 ) : (
                   <Camera className="h-6 w-6 text-slate-400" />

@@ -19,20 +19,44 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 
+function canUseStorage(kind: 'localStorage' | 'sessionStorage'): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    const store = window[kind];
+    const probeKey = '__kd_auth_probe__';
+    store.setItem(probeKey, '1');
+    store.removeItem(probeKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // Avoid IndexedDB DB_TIMEOUT (auth/internal-error) introduced in @firebase/auth >= 1.13.12
 // by preferring fast synchronous localStorage persistence with session/memory fallbacks.
 function initResilientAuth(): Auth {
+  const hasLocal = canUseStorage('localStorage');
+  const hasSession = canUseStorage('sessionStorage');
+  const persistence = [
+    ...(hasLocal ? [browserLocalPersistence] : []),
+    ...(hasSession ? [browserSessionPersistence] : []),
+    inMemoryPersistence,
+  ];
+  const preferred = hasLocal
+    ? browserLocalPersistence
+    : hasSession
+      ? browserSessionPersistence
+      : inMemoryPersistence;
+
   try {
     return initializeAuth(app, {
-      persistence: [
-        browserLocalPersistence,
-        browserSessionPersistence,
-        inMemoryPersistence,
-      ],
+      persistence,
       popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
-    return getAuth(app);
+    const existing = getAuth(app);
+    void setPersistence(existing, preferred).catch(() => undefined);
+    return existing;
   }
 }
 

@@ -19,6 +19,7 @@ import {
   Heart,
   Loader2,
   MessageSquare,
+  Pencil,
   Plus,
   Search,
   Star,
@@ -43,6 +44,7 @@ import {
   uploadFileToServer,
 } from '../../lib/utils';
 import type { CheckoutItem } from '../checkout/CheckoutModal';
+import { SafeImage } from '../ui/SafeImage';
 
 interface ServicesViewProps {
   onCheckout: (item: CheckoutItem) => void;
@@ -71,7 +73,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   initialCategory,
   initialMaxPrice,
 }) => {
-  const { publicProfile, openAuthModal } = useAuth();
+  const { publicProfile, isAdmin, openAuthModal } = useAuth();
   const [services, setServices] = useState<ServiceDoc[]>([]);
   const [orders, setOrders] = useState<OrderDoc[]>([]);
   const [tab, setTab] = useState<'marketplace' | 'orders'>('marketplace');
@@ -93,8 +95,9 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   });
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [editingService, setEditingService] = useState<ServiceDoc | null>(null);
 
-  // Create form
+  // Create / Edit form
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<string>(SERVICE_CATEGORIES[0]);
@@ -104,6 +107,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   const [coverUrl, setCoverUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Detail & Reviews
   const [selectedService, setSelectedService] = useState<ServiceDoc | null>(null);
@@ -173,49 +177,114 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
+    setFormError(null);
     try {
       const up = await uploadFileToServer(file);
       setCoverUrl(up.url);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Erreur lors de l’import de l’image.');
     } finally {
       setUploading(false);
     }
   };
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const openCreateService = () => {
+    if (!publicProfile) {
+      openAuthModal('signin');
+      return;
+    }
+    setEditingService(null);
+    setTitle('');
+    setDescription('');
+    setCategory(SERVICE_CATEGORIES[0]);
+    setPriceUsd('80');
+    setDeliveryDays('5');
+    setPortfolioUrl('');
+    setCoverUrl('');
+    setFormError(null);
+    setShowCreate(true);
+  };
+
+  const openEditService = (s: ServiceDoc) => {
+    setSelectedService(null);
+    setConfirmDeleteId(null);
+    setEditingService(s);
+    setTitle(s.title);
+    setDescription(s.description);
+    setCategory(s.category || SERVICE_CATEGORIES[0]);
+    setPriceUsd(String(s.priceUsd));
+    setDeliveryDays(String(s.deliveryDays || 3));
+    setPortfolioUrl(s.portfolioUrl || '');
+    setCoverUrl(s.coverUrl || '');
+    setFormError(null);
+    setShowCreate(true);
+  };
+
+  const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!publicProfile) {
       openAuthModal('signin');
       return;
     }
     setSubmitting(true);
+    setFormError(null);
     try {
-      await addDoc(collection(db, 'services'), {
-        providerId: publicProfile.uid,
-        providerName: publicProfile.displayName,
-        providerUsername: publicProfile.username,
-        title: title.trim(),
-        description: description.trim(),
-        category,
-        priceUsd: Math.max(0, Number(priceUsd) || 0),
-        deliveryDays: Math.max(1, Number(deliveryDays) || 3),
-        coverUrl: sanitizeUrl(coverUrl),
-        portfolioUrl: sanitizeUrl(portfolioUrl),
-        ratingSum: 0,
-        ratingCount: 0,
-        ordersCount: 0,
-        active: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const cleanTitle = title.trim();
+      const cleanDesc = description.trim();
+      const cleanPrice = Math.max(0, Number(priceUsd) || 0);
+      const cleanDays = Math.max(1, Number(deliveryDays) || 3);
+      const cleanCover = sanitizeUrl(coverUrl);
+      const cleanPortfolio = sanitizeUrl(portfolioUrl);
+
+      if (editingService) {
+        await updateDoc(doc(db, 'services', editingService.id), {
+          title: cleanTitle,
+          description: cleanDesc,
+          category,
+          priceUsd: cleanPrice,
+          deliveryDays: cleanDays,
+          coverUrl: cleanCover,
+          portfolioUrl: cleanPortfolio,
+          active: editingService.active,
+          updatedAt: serverTimestamp(),
+        });
+        showToast('Service modifié avec succès.');
+      } else {
+        await addDoc(collection(db, 'services'), {
+          providerId: publicProfile.uid,
+          providerName: publicProfile.displayName,
+          providerUsername: publicProfile.username,
+          title: cleanTitle,
+          description: cleanDesc,
+          category,
+          priceUsd: cleanPrice,
+          deliveryDays: cleanDays,
+          coverUrl: cleanCover,
+          portfolioUrl: cleanPortfolio,
+          ratingSum: 0,
+          ratingCount: 0,
+          ordersCount: 0,
+          active: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        showToast('Service publié avec succès.');
+      }
+
       setShowCreate(false);
+      setEditingService(null);
       setTitle('');
       setDescription('');
       setCoverUrl('');
       setPortfolioUrl('');
-      showToast('Service publié avec succès.');
       await loadData();
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'services');
+      setFormError(
+        err instanceof Error && err.message.includes('permission')
+          ? 'Accès refusé. Vérifiez que votre e-mail est bien vérifié.'
+          : 'Impossible d’enregistrer le service. Veuillez réessayer.'
+      );
+      handleFirestoreError(err, editingService ? OperationType.UPDATE : OperationType.CREATE, 'services');
     } finally {
       setSubmitting(false);
     }
@@ -224,12 +293,13 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
   const handleDeleteService = async (serviceId: string) => {
     try {
       await deleteDoc(doc(db, 'services', serviceId));
+      setServices((prev) => prev.filter((item) => item.id !== serviceId));
       setSelectedService(null);
       setConfirmDeleteId(null);
       showToast('Service supprimé.');
-      await loadData();
     } catch (err) {
       console.error('Delete service error:', err);
+      showToast('Impossible de supprimer ce service.');
     }
   };
 
@@ -339,7 +409,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
 
         <button
           type="button"
-          onClick={() => (publicProfile ? setShowCreate(true) : openAuthModal('signin'))}
+          onClick={openCreateService}
           className="inline-flex items-center gap-2 rounded-full kd-yellow-cta px-5 py-2.5 text-xs font-bold whitespace-nowrap shrink-0"
         >
           <Plus className="h-4 w-4" />
@@ -505,7 +575,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
           </p>
           <button
             type="button"
-            onClick={() => (publicProfile ? setShowCreate(true) : openAuthModal('signin'))}
+            onClick={openCreateService}
             className="mt-4 rounded-xl bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1D4ED8]"
           >
             Proposer mon service
@@ -516,6 +586,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
           {filtered.map((s) => {
             const fav = favorites.has(`srv_${s.id}`);
             const avg = s.ratingCount > 0 ? (s.ratingSum / s.ratingCount).toFixed(1) : null;
+            const canManage = Boolean(publicProfile && (publicProfile.uid === s.providerId || isAdmin));
             return (
               <article
                 key={s.id}
@@ -527,10 +598,10 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                     onClick={() => openServiceDetail(s)}
                     className="h-full w-full block text-left"
                   >
-                    <img
-                      src={s.coverUrl || GENERATED_ASSETS.serviceMedia}
+                    <SafeImage
+                      src={s.coverUrl}
+                      fallbackSrc={GENERATED_ASSETS.serviceMedia}
                       alt={s.title}
-                      referrerPolicy="no-referrer"
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   </button>
@@ -573,6 +644,49 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                   >
                     {s.providerName} · Délai : {s.deliveryDays} j
                   </button>
+
+                  {canManage && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#FFFDF4] dark:bg-slate-900/70 border border-[#EBEBEB] dark:border-slate-800 px-3 py-2">
+                      {confirmDeleteId === s.id ? (
+                        <div className="flex items-center gap-2 w-full justify-between">
+                          <span className="text-[11px] font-medium text-red-600 dark:text-red-400">Supprimer ?</span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteService(s.id)}
+                              className="rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                            >
+                              Confirmer
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-lg border border-slate-300 dark:border-slate-700 px-2 py-1 text-[11px]"
+                            >
+                              Annuler
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openEditService(s)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#191E3B] dark:text-[#FFD43B] hover:underline"
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Modifier
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(s.id)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400 hover:underline"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Supprimer
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
 
                   <div className="mt-4 flex items-center justify-between border-t border-[#EBEBEB] dark:border-slate-800 pt-3.5 gap-2">
                     <span className="font-mono text-base font-bold tabular-nums text-[#222222] dark:text-white">
@@ -633,10 +747,10 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
             </button>
 
             <div className="aspect-[16/7] bg-slate-900 overflow-hidden">
-              <img
-                src={selectedService.coverUrl || GENERATED_ASSETS.serviceMedia}
+              <SafeImage
+                src={selectedService.coverUrl}
+                fallbackSrc={GENERATED_ASSETS.serviceMedia}
                 alt={selectedService.title}
-                referrerPolicy="no-referrer"
                 className="h-full w-full object-cover"
               />
             </div>
@@ -719,7 +833,7 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                   </button>
                 </div>
 
-                {publicProfile?.uid === selectedService.providerId && (
+                {(publicProfile?.uid === selectedService.providerId || isAdmin) && (
                   confirmDeleteId === selectedService.id ? (
                     <div className="flex items-center gap-2">
                       <button
@@ -738,13 +852,22 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
                       </button>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(selectedService.id)}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" /> Supprimer
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditService(selectedService)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#191E3B] dark:text-[#FFD43B] hover:underline"
+                      >
+                        <Pencil className="h-3.5 w-3.5" /> Modifier
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(selectedService.id)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Supprimer
+                      </button>
+                    </div>
                   )
                 )}
               </div>
@@ -784,35 +907,60 @@ export const ServicesView: React.FC<ServicesViewProps> = ({
         </div>
       )}
 
-      {/* Create Service Modal */}
+      {/* Create / Edit Service Modal */}
       {showCreate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
           <form
-            onSubmit={handleCreate}
-            className="relative w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1118] p-6 space-y-4"
+            onSubmit={handleSaveService}
+            className="relative w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F1118] p-6 space-y-4 my-8"
           >
-            <button type="button" onClick={() => setShowCreate(false)} className="absolute right-4 top-4 p-2 text-slate-500">
+            <button
+              type="button"
+              onClick={() => {
+                setShowCreate(false);
+                setEditingService(null);
+              }}
+              className="absolute right-4 top-4 p-2 text-slate-500 hover:text-slate-800 dark:hover:text-white"
+            >
               <X className="h-5 w-5" />
             </button>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">Publier une prestation</h2>
-            <input required minLength={3} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Titre du service" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2.5 text-sm" />
-            <textarea required minLength={10} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Détail de la prestation et livrables..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2.5 text-sm resize-none" />
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+              {editingService ? 'Modifier le service' : 'Publier une prestation'}
+            </h2>
+            {formError && <p className="text-xs text-red-500">{formError}</p>}
+            <input required minLength={3} maxLength={140} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Titre du service" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2.5 text-sm" />
+            <textarea required minLength={10} maxLength={2500} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Détail de la prestation et livrables..." className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2.5 text-sm resize-none" />
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <select value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#141722] px-3 py-2 text-xs">
                 {SERVICE_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
-              <input type="number" min="1" step="1" required value={priceUsd} onChange={(e) => setPriceUsd(e.target.value)} placeholder="Prix USD" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm font-mono" />
+              <input type="number" min="0" step="1" required value={priceUsd} onChange={(e) => setPriceUsd(e.target.value)} placeholder="Prix USD" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm font-mono" />
               <input type="number" min="1" required value={deliveryDays} onChange={(e) => setDeliveryDays(e.target.value)} placeholder="Délai (jours)" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3 py-2 text-sm font-mono" />
             </div>
             <input type="url" value={portfolioUrl} onChange={(e) => setPortfolioUrl(e.target.value)} placeholder="Lien portfolio (optionnel)" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2 text-sm" />
-            <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-3 text-xs">
-              <Upload className="h-4 w-4" />
-              <span>{coverUrl ? 'Image importée' : 'Importer une image de présentation'}</span>
-              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleCoverUpload} className="hidden" />
-            </label>
-            <button type="submit" disabled={submitting || uploading} className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] py-3 text-sm font-semibold text-white">
+            <div className="space-y-2">
+              {coverUrl && (
+                <div className="relative aspect-[16/7] overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+                  <SafeImage src={coverUrl} fallbackSrc={GENERATED_ASSETS.serviceMedia} alt="Aperçu" className="h-full w-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setCoverUrl('')}
+                    className="absolute right-2 top-2 rounded-lg bg-black/70 px-2.5 py-1 text-[11px] text-white"
+                  >
+                    Retirer
+                  </button>
+                </div>
+              )}
+              <label className="cursor-pointer flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-3 text-xs hover:bg-slate-50 dark:hover:bg-slate-800">
+                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                <span>{coverUrl ? 'Changer l’image de présentation' : 'Importer une image de présentation'}</span>
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleCoverUpload} className="hidden" />
+              </label>
+              <input type="url" value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} placeholder="Ou coller l’URL https:// d’une image" className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent px-3.5 py-2 text-xs" />
+            </div>
+            <button type="submit" disabled={submitting || uploading} className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#2563EB] py-3 text-sm font-semibold text-white disabled:opacity-60">
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              Publier le service
+              {editingService ? 'Enregistrer les modifications' : 'Publier le service'}
             </button>
           </form>
         </div>

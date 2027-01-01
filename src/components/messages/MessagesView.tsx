@@ -35,7 +35,8 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { db } from '../../lib/firebase';
 import type { ConversationDoc, MessageDoc, PublicProfile } from '../../lib/types';
-import { formatRelative, sanitizeUrl, uploadFileToServer } from '../../lib/utils';
+import { formatRelative, GENERATED_ASSETS, sanitizeUrl, uploadFileToServer } from '../../lib/utils';
+import { SafeAvatar, SafeImage } from '../ui/SafeImage';
 
 interface MessagesViewProps {
   onlineUserIds: string[];
@@ -100,13 +101,6 @@ function isImageAttachment(type?: string, url?: string, name?: string): boolean 
 function buildConversationId(uidA: string, uidB: string): { convId: string; sorted: [string, string] } {
   const sorted = [uidA, uidB].sort() as [string, string];
   return { convId: `${sorted[0]}_${sorted[1]}`, sorted };
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'KD';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 function friendlyFirestoreError(err: unknown): string {
@@ -869,18 +863,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                       }`}
                     >
                       <div className="relative shrink-0">
-                        {peerProf?.photoUrl ? (
-                          <img
-                            src={peerProf.photoUrl}
-                            alt={peerName}
-                            referrerPolicy="no-referrer"
-                            className="h-11 w-11 rounded-full object-cover border border-[#E2E4EC] dark:border-slate-700"
-                          />
-                        ) : (
-                          <div className="h-11 w-11 rounded-full bg-[#191E3B] text-[#FFD43B] flex items-center justify-center text-xs font-bold">
-                            {getInitials(peerName)}
-                          </div>
-                        )}
+                        <SafeAvatar
+                          src={peerProf?.photoUrl}
+                          name={peerName}
+                          className="h-11 w-11 rounded-full object-cover border border-[#E2E4EC] dark:border-slate-700"
+                          fallbackClassName="h-11 w-11 rounded-full bg-[#191E3B] text-[#FFD43B] flex items-center justify-center text-xs font-bold"
+                        />
                         <span
                           className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white dark:border-[#11131B] ${
                             peerOnline ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
@@ -931,18 +919,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                   </button>
 
                   <div className="relative shrink-0">
-                    {activePeerProfile?.photoUrl ? (
-                      <img
-                        src={activePeerProfile.photoUrl}
-                        alt={activePeerName}
-                        referrerPolicy="no-referrer"
-                        className="h-10 w-10 rounded-full object-cover border border-[#E2E4EC] dark:border-slate-700"
-                      />
-                    ) : (
-                      <div className="h-10 w-10 rounded-full bg-[#191E3B] text-[#FFD43B] flex items-center justify-center text-xs font-bold">
-                        {getInitials(activePeerName)}
-                      </div>
-                    )}
+                    <SafeAvatar
+                      src={activePeerProfile?.photoUrl}
+                      name={activePeerName}
+                      className="h-10 w-10 rounded-full object-cover border border-[#E2E4EC] dark:border-slate-700"
+                      fallbackClassName="h-10 w-10 rounded-full bg-[#191E3B] text-[#FFD43B] flex items-center justify-center text-xs font-bold"
+                    />
                     <span
                       className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white dark:border-[#11131B] ${
                         activePeerOnline ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
@@ -1064,10 +1046,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                               rel="noopener noreferrer"
                               className="block mb-2 overflow-hidden rounded-xl border border-white/10"
                             >
-                              <img
+                              <SafeImage
                                 src={safeAttachment}
+                                fallbackSrc={GENERATED_ASSETS.hero}
                                 alt={m.attachmentName || 'Image partagée'}
-                                referrerPolicy="no-referrer"
                                 className="max-h-60 w-auto object-cover"
                               />
                             </a>
@@ -1292,18 +1274,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="relative shrink-0">
-                          {m.photoUrl ? (
-                            <img
-                              src={m.photoUrl}
-                              alt={m.displayName}
-                              referrerPolicy="no-referrer"
-                              className="h-10 w-10 rounded-full object-cover border border-[#E2E4EC] dark:border-slate-700"
-                            />
-                          ) : (
-                            <div className="h-10 w-10 rounded-full bg-[#191E3B] text-[#FFD43B] flex items-center justify-center text-xs font-bold">
-                              {getInitials(m.displayName)}
-                            </div>
-                          )}
+                          <SafeAvatar
+                            src={m.photoUrl}
+                            name={m.displayName}
+                            className="h-10 w-10 rounded-full object-cover border border-[#E2E4EC] dark:border-slate-700"
+                            fallbackClassName="h-10 w-10 rounded-full bg-[#191E3B] text-[#FFD43B] flex items-center justify-center text-xs font-bold"
+                          />
                           <span
                             className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-white dark:border-[#11131B] ${
                               isOnline ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'

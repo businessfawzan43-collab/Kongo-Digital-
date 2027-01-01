@@ -24,11 +24,13 @@ import {
   Loader2,
   MessageCircle,
   MessageSquare,
+  Pencil,
   Search,
   Send,
   Share2,
   Trash2,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
@@ -36,9 +38,11 @@ import type { CommentDoc, PostDoc, PostType } from '../../lib/types';
 import {
   extractHashtags,
   formatRelative,
+  GENERATED_ASSETS,
   sanitizeUrl,
   uploadFileToServer,
 } from '../../lib/utils';
+import { SafeAvatar, SafeImage } from '../ui/SafeImage';
 
 const POST_TYPES: { id: PostType; label: string }[] = [
   { id: 'text', label: 'Texte' },
@@ -60,7 +64,7 @@ interface FeedViewProps {
 }
 
 export const FeedView: React.FC<FeedViewProps> = ({ onOpenPortfolio, onContactUser }) => {
-  const { publicProfile, openAuthModal } = useAuth();
+  const { publicProfile, isAdmin, openAuthModal } = useAuth();
   const [posts, setPosts] = useState<PostDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [feedTab, setFeedTab] = useState<FeedTab>('all');
@@ -75,6 +79,15 @@ export const FeedView: React.FC<FeedViewProps> = ({ onOpenPortfolio, onContactUs
   const [uploading, setUploading] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Inline post editing state
+  const [editingPostId, setEditingPostId] = useState<string | null>(null);
+  const [editContent, setEditContent] = useState('');
+  const [editPostType, setEditPostType] = useState<PostType>('text');
+  const [editMediaUrl, setEditMediaUrl] = useState('');
+  const [editLinkUrl, setEditLinkUrl] = useState('');
+  const [editUploading, setEditUploading] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Persistent interaction state
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
@@ -211,11 +224,78 @@ export const FeedView: React.FC<FeedViewProps> = ({ onOpenPortfolio, onContactUs
     }
   };
 
+  const handleStartEdit = (post: PostDoc) => {
+    setConfirmDeleteId(null);
+    setEditingPostId(post.id);
+    setEditContent(post.content);
+    setEditPostType(post.postType);
+    setEditMediaUrl(post.mediaUrl || '');
+    setEditLinkUrl(post.linkUrl || '');
+  };
+
+  const handleEditMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditUploading(true);
+    try {
+      const res = await uploadFileToServer(file);
+      setEditMediaUrl(res.url);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Échec du téléversement.');
+    } finally {
+      setEditUploading(false);
+    }
+  };
+
+  const handleSaveEdit = async (post: PostDoc) => {
+    const cleanContent = editContent.trim();
+    if (!cleanContent) {
+      showToast('Le texte de la publication ne peut pas être vide.');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const hashtags = extractHashtags(cleanContent);
+      const cleanMedia = sanitizeUrl(editMediaUrl);
+      const cleanLink = sanitizeUrl(editLinkUrl);
+      await updateDoc(doc(db, 'posts', post.id), {
+        content: cleanContent,
+        mediaUrl: cleanMedia,
+        linkUrl: cleanLink,
+        hashtags,
+        postType: editPostType,
+        updatedAt: serverTimestamp(),
+      });
+      setPosts((prev) =>
+        prev.map((x) =>
+          x.id === post.id
+            ? {
+                ...x,
+                content: cleanContent,
+                mediaUrl: cleanMedia,
+                linkUrl: cleanLink,
+                hashtags,
+                postType: editPostType,
+              }
+            : x
+        )
+      );
+      setEditingPostId(null);
+      showToast('Publication modifiée avec succès.');
+    } catch (err) {
+      console.error('Update post error:', err);
+      showToast('Impossible de modifier cette publication.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const handleDeletePost = async (postId: string) => {
     try {
       await deleteDoc(doc(db, 'posts', postId));
       setPosts((prev) => prev.filter((p) => p.id !== postId));
       setConfirmDeleteId(null);
+      if (editingPostId === postId) setEditingPostId(null);
       showToast('Publication supprimée.');
     } catch (err) {
       console.error('Delete post error:', err);
@@ -567,10 +647,10 @@ export const FeedView: React.FC<FeedViewProps> = ({ onOpenPortfolio, onContactUs
 
             {mediaUrl && (
               <div className="relative overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-                <img
+                <SafeImage
                   src={mediaUrl}
+                  fallbackSrc={GENERATED_ASSETS.hero}
                   alt="Aperçu média"
-                  referrerPolicy="no-referrer"
                   className="max-h-64 w-full object-cover"
                 />
                 <button
@@ -639,6 +719,8 @@ export const FeedView: React.FC<FeedViewProps> = ({ onOpenPortfolio, onContactUs
             <div className="space-y-4">
               {filteredPosts.map((post) => {
                 const isMine = publicProfile?.uid === post.authorId;
+                const canManage = isMine || isAdmin;
+                const isEditingThis = editingPostId === post.id;
                 return (
                   <article
                     key={post.id}
@@ -650,18 +732,12 @@ export const FeedView: React.FC<FeedViewProps> = ({ onOpenPortfolio, onContactUs
                         onClick={() => onOpenPortfolio(post.authorUsername)}
                         className="flex items-center gap-3 text-left min-w-0"
                       >
-                        {post.authorAvatar ? (
-                          <img
-                            src={post.authorAvatar}
-                            alt={post.authorName}
-                            referrerPolicy="no-referrer"
-                            className="h-10 w-10 rounded-xl object-cover shrink-0"
-                          />
-                        ) : (
-                          <div className="h-10 w-10 rounded-xl bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center text-xs font-bold shrink-0">
-                            {post.authorName.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
+                        <SafeAvatar
+                          src={post.authorAvatar}
+                          name={post.authorName}
+                          className="h-10 w-10 rounded-xl object-cover shrink-0"
+                          fallbackClassName="h-10 w-10 rounded-xl bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA] flex items-center justify-center text-xs font-bold shrink-0"
+                        />
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                             {post.authorName} {post.authorVerified ? '· Vérifié' : ''}
@@ -697,17 +773,27 @@ export const FeedView: React.FC<FeedViewProps> = ({ onOpenPortfolio, onContactUs
                             </button>
                           </>
                         )}
-                        {isMine && confirmDeleteId !== post.id && (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(post.id)}
-                            aria-label="Supprimer la publication"
-                            className="rounded-lg p-1.5 text-slate-400 hover:text-red-500"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                        {canManage && !isEditingThis && confirmDeleteId !== post.id && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEdit(post)}
+                              aria-label="Modifier la publication"
+                              className="rounded-lg p-1.5 text-slate-400 hover:text-[#191E3B] dark:hover:text-[#FFD43B]"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(post.id)}
+                              aria-label="Supprimer la publication"
+                              className="rounded-lg p-1.5 text-slate-400 hover:text-red-500"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </>
                         )}
-                        {isMine && confirmDeleteId === post.id && (
+                        {canManage && confirmDeleteId === post.id && (
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
@@ -728,17 +814,87 @@ export const FeedView: React.FC<FeedViewProps> = ({ onOpenPortfolio, onContactUs
                       </div>
                     </div>
 
-                    <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line">
-                      {post.content}
-                    </p>
+                    {isEditingThis ? (
+                      <div className="space-y-3 rounded-xl border border-[#FFC400]/40 bg-[#FFFDF4] dark:bg-[#141722] p-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#191E3B] dark:text-[#FFD43B]">Modifier la publication</span>
+                          <select
+                            value={editPostType}
+                            onChange={(e) => setEditPostType(e.target.value as PostType)}
+                            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0F1118] px-2 py-1 text-xs"
+                          >
+                            {POST_TYPES.map((t) => (
+                              <option key={t.id} value={t.id}>{t.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <textarea
+                          rows={3}
+                          maxLength={2400}
+                          value={editContent}
+                          onChange={(e) => setEditContent(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0F1118] px-3 py-2 text-sm resize-none"
+                        />
+                        <input
+                          type="url"
+                          value={editLinkUrl}
+                          onChange={(e) => setEditLinkUrl(e.target.value)}
+                          placeholder="Lien externe (optionnel)"
+                          className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0F1118] px-3 py-1.5 text-xs"
+                        />
+                        {editMediaUrl && (
+                          <div className="relative overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
+                            <SafeImage src={editMediaUrl} fallbackSrc={GENERATED_ASSETS.hero} alt="Aperçu média" className="max-h-52 w-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() => setEditMediaUrl('')}
+                              className="absolute right-2 top-2 rounded-lg bg-black/70 px-2 py-1 text-[11px] text-white inline-flex items-center gap-1"
+                            >
+                              <X className="h-3 w-3" /> Retirer
+                            </button>
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800">
+                            <ImagePlus className="h-3.5 w-3.5" />
+                            <span>{editUploading ? 'Import...' : editMediaUrl ? 'Changer image' : 'Ajouter image'}</span>
+                            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleEditMediaUpload} className="hidden" />
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingPostId(null)}
+                              className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs"
+                            >
+                              Annuler
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingEdit || editUploading}
+                              onClick={() => handleSaveEdit(post)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
+                            >
+                              {savingEdit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                              Enregistrer
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-line">
+                          {post.content}
+                        </p>
 
-                    {post.mediaUrl && (
-                      <img
-                        src={post.mediaUrl}
-                        alt="Média de la publication"
-                        referrerPolicy="no-referrer"
-                        className="w-full max-h-96 rounded-xl object-cover border border-slate-200 dark:border-slate-800"
-                      />
+                        {post.mediaUrl && (
+                          <SafeImage
+                            src={post.mediaUrl}
+                            fallbackSrc={GENERATED_ASSETS.hero}
+                            alt="Média de la publication"
+                            className="w-full max-h-96 rounded-xl object-cover border border-slate-200 dark:border-slate-800"
+                          />
+                        )}
+                      </>
                     )}
 
                     {post.linkUrl && (
