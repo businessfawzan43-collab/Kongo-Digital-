@@ -1,0 +1,300 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Profil professionnel public visible sur la plateforme et via /profil/:username.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 40, "pattern": "^[a-z0-9_\\-]+$" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "bio": { "type": "string", "maxLength": 1200 },
+        "country": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "websiteUrl": { "type": "string", "maxLength": 300 },
+        "skills": { "type": "array" },
+        "experiences": { "type": "array" },
+        "projects": { "type": "array" },
+        "testimonials": { "type": "array" },
+        "availableForHire": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "suspended": { "type": "boolean" },
+        "plan": { "type": "string", "enum": ["free", "pro", "business"] },
+        "followersCount": { "type": "number" },
+        "viewsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "username", "category", "bio", "country", "city", "verified", "suspended", "plan", "followersCount", "viewsCount", "createdAt", "updatedAt"]
+    },
+    "PrivateUserInfo": {
+      "title": "PrivateUserInfo",
+      "description": "Informations personnelles (PII) isolées du profil public.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firstName": { "type": "string", "maxLength": 80 },
+        "lastName": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 160 },
+        "whatsapp": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["member", "admin"] },
+        "plan": { "type": "string", "enum": ["free", "pro", "business"] },
+        "planStatus": { "type": "string", "enum": ["active", "pending_renewal", "expired"] },
+        "planExpiresAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "firstName", "lastName", "email", "whatsapp", "role", "plan", "planStatus", "createdAt", "updatedAt"]
+    },
+    "Post": {
+      "title": "Post",
+      "description": "Publication sur le réseau social professionnel.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 100 },
+        "authorUsername": { "type": "string", "maxLength": 40 },
+        "authorAvatar": { "type": "string", "maxLength": 500 },
+        "authorCategory": { "type": "string", "maxLength": 60 },
+        "authorVerified": { "type": "boolean" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2400 },
+        "postType": { "type": "string", "enum": ["text", "image", "video", "link", "project", "news", "tip", "achievement", "offer"] },
+        "mediaUrl": { "type": "string", "maxLength": 500 },
+        "linkUrl": { "type": "string", "maxLength": 500 },
+        "hashtags": { "type": "array" },
+        "likesCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "sharesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorUsername", "authorCategory", "content", "postType", "hashtags", "likesCount", "commentsCount", "sharesCount", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Produit numérique vendu sur la marketplace avec commission automatique de 10%.",
+      "type": "object",
+      "properties": {
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "sellerName": { "type": "string", "maxLength": 100 },
+        "sellerUsername": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "category": { "type": "string", "maxLength": 60 },
+        "priceUsd": { "type": "number" },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "fileFormat": { "type": "string", "maxLength": 40 },
+        "fileSizeLabel": { "type": "string", "maxLength": 40 },
+        "deliveryFileName": { "type": "string", "maxLength": 200 },
+        "hasStockLimit": { "type": "boolean" },
+        "stock": { "type": "number" },
+        "salesCount": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sellerId", "sellerName", "sellerUsername", "title", "description", "category", "priceUsd", "fileFormat", "hasStockLimit", "stock", "salesCount", "active", "createdAt", "updatedAt"]
+    },
+    "Course": {
+      "title": "Course",
+      "description": "Formation en ligne avec modules, suivi de progression et certificat.",
+      "type": "object",
+      "properties": {
+        "instructorId": { "type": "string", "maxLength": 128 },
+        "instructorName": { "type": "string", "maxLength": 100 },
+        "instructorUsername": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "category": { "type": "string", "maxLength": 60 },
+        "level": { "type": "string", "enum": ["Débutant", "Intermédiaire", "Avancé", "Tous niveaux"] },
+        "priceUsd": { "type": "number" },
+        "isFree": { "type": "boolean" },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "durationLabel": { "type": "string", "maxLength": 40 },
+        "studentsCount": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["instructorId", "instructorName", "instructorUsername", "title", "description", "category", "level", "priceUsd", "isFree", "studentsCount", "active", "createdAt", "updatedAt"]
+    },
+    "Service": {
+      "title": "Service",
+      "description": "Prestation freelance proposée sur la marketplace.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "maxLength": 100 },
+        "providerUsername": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "category": { "type": "string", "maxLength": 60 },
+        "priceUsd": { "type": "number" },
+        "deliveryDays": { "type": "number" },
+        "coverUrl": { "type": "string", "maxLength": 500 },
+        "portfolioUrl": { "type": "string", "maxLength": 500 },
+        "ratingSum": { "type": "number" },
+        "ratingCount": { "type": "number" },
+        "ordersCount": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "providerName", "providerUsername", "title", "description", "category", "priceUsd", "deliveryDays", "ratingSum", "ratingCount", "ordersCount", "active", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Commande (produit numérique, formation ou service) avec commission plateforme 10%.",
+      "type": "object",
+      "properties": {
+        "buyerId": { "type": "string", "maxLength": 128 },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "buyerName": { "type": "string", "maxLength": 100 },
+        "sellerName": { "type": "string", "maxLength": 100 },
+        "itemType": { "type": "string", "enum": ["product", "course", "service", "subscription"] },
+        "itemId": { "type": "string", "maxLength": 128 },
+        "itemTitle": { "type": "string", "maxLength": 160 },
+        "amountUsd": { "type": "number" },
+        "commissionUsd": { "type": "number" },
+        "sellerNetUsd": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["mpesa", "orange_money", "airtel_money", "afrimoney", "visa", "mastercard", "bank_transfer", "free"] },
+        "paymentStatus": { "type": "string", "enum": ["pending_webhook", "paid", "failed", "refunded", "disputed"] },
+        "fulfillmentStatus": { "type": "string", "enum": ["received", "in_progress", "awaiting_delivery", "delivered", "completed", "cancelled"] },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["buyerId", "sellerId", "buyerName", "sellerName", "itemType", "itemId", "itemTitle", "amountUsd", "commissionUsd", "sellerNetUsd", "paymentMethod", "paymentStatus", "fulfillmentStatus", "paymentReference", "createdAt", "updatedAt"]
+    },
+    "Withdrawal": {
+      "title": "Withdrawal",
+      "description": "Demande de retrait du portefeuille vendeur.",
+      "type": "object",
+      "properties": {
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "sellerName": { "type": "string", "maxLength": 100 },
+        "amountUsd": { "type": "number" },
+        "method": { "type": "string", "enum": ["mpesa", "orange_money", "airtel_money", "afrimoney", "bank_transfer"] },
+        "accountDestination": { "type": "string", "minLength": 4, "maxLength": 160 },
+        "status": { "type": "string", "enum": ["pending", "processing", "paid", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sellerId", "sellerName", "amountUsd", "method", "accountDestination", "status", "createdAt", "updatedAt"]
+    },
+    "LiveStream": {
+      "title": "LiveStream",
+      "description": "Diffusion vidéo en direct WebRTC.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string", "maxLength": 128 },
+        "hostName": { "type": "string", "maxLength": 100 },
+        "hostUsername": { "type": "string", "maxLength": 40 },
+        "hostAvatar": { "type": "string", "maxLength": 500 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "visibility": { "type": "string", "enum": ["public", "private", "subscribers"] },
+        "status": { "type": "string", "enum": ["live", "ended"] },
+        "viewersCount": { "type": "number" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "endedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["hostId", "hostName", "hostUsername", "title", "description", "visibility", "status", "viewersCount", "startedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Fil de messagerie privée entre deux utilisateurs.",
+      "type": "object",
+      "properties": {
+        "participantIds": { "type": "array" },
+        "participantNames": { "type": "object" },
+        "lastMessageText": { "type": "string", "maxLength": 500 },
+        "lastMessageSenderId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantIds", "participantNames", "lastMessageText", "createdAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Message privé dans une conversation.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "maxLength": 128 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
+        "attachmentName": { "type": "string", "maxLength": 200 },
+        "attachmentType": { "type": "string", "maxLength": 40 },
+        "linkUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "text", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notification en temps réel pour un utilisateur.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string", "enum": ["message", "comment", "order", "sale", "payment", "follow", "course", "live", "withdrawal", "system"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "body": { "type": "string", "maxLength": 500 },
+        "targetView": { "type": "string", "maxLength": 60 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "actorId", "actorName", "type", "title", "body", "targetView", "read", "createdAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Signalement de contenu, compte ou litige soumis à la modération.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["user", "post", "comment", "product", "course", "service", "order", "message"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 140 },
+        "details": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "details", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/publicProfiles/{uid}": { "schema": { "$ref": "#/entities/PublicProfile" }, "description": "Portfolios publics des membres." },
+    "/users/{uid}/private/info": { "schema": { "$ref": "#/entities/PrivateUserInfo" }, "description": "PII privée (email, whatsapp, rôle)." },
+    "/usernames/{slug}": { "schema": { "type": "object" }, "description": "Index d'unicité pour les URLs /profil/:username." },
+    "/admins/{uid}": { "schema": { "type": "object" }, "description": "Liste des administrateurs autorisés." },
+    "/posts/{postId}": { "schema": { "$ref": "#/entities/Post" }, "description": "Fil de publications du réseau professionnel." },
+    "/posts/{postId}/comments/{commentId}": { "schema": { "type": "object" }, "description": "Commentaires sur une publication." },
+    "/posts/{postId}/likes/{uid}": { "schema": { "type": "object" }, "description": "Likes sur une publication." },
+    "/posts/{postId}/bookmarks/{uid}": { "schema": { "type": "object" }, "description": "Publications enregistrées." },
+    "/follows/{followId}": { "schema": { "type": "object" }, "description": "Relations d'abonnement entre membres." },
+    "/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Produits numériques." },
+    "/courses/{courseId}": { "schema": { "$ref": "#/entities/Course" }, "description": "Formations en ligne." },
+    "/courses/{courseId}/modules/{moduleId}": { "schema": { "type": "object" }, "description": "Modules d'une formation." },
+    "/enrollments/{enrollmentId}": { "schema": { "type": "object" }, "description": "Progression et certificats des apprenants." },
+    "/services/{serviceId}": { "schema": { "$ref": "#/entities/Service" }, "description": "Services et prestations freelance." },
+    "/services/{serviceId}/reviews/{reviewId}": { "schema": { "type": "object" }, "description": "Évaluations des services." },
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/Order" }, "description": "Commandes et calcul de commission 10%." },
+    "/withdrawals/{withdrawalId}": { "schema": { "$ref": "#/entities/Withdrawal" }, "description": "Demandes de retrait vendeurs." },
+    "/conversations/{convId}": { "schema": { "$ref": "#/entities/Conversation" }, "description": "Conversations privées." },
+    "/conversations/{convId}/messages/{messageId}": { "schema": { "$ref": "#/entities/Message" }, "description": "Messages en temps réel." },
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Notifications en temps réel." },
+    "/liveStreams/{streamId}": { "schema": { "$ref": "#/entities/LiveStream" }, "description": "Sessions live vidéo." },
+    "/liveStreams/{streamId}/chat/{msgId}": { "schema": { "type": "object" }, "description": "Messages du direct." },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Report" }, "description": "Signalements et litiges." },
+    "/announcements/{announcementId}": { "schema": { "type": "object" }, "description": "Annonces gérées par l'administrateur." },
+    "/categories/{categoryId}": { "schema": { "type": "object" }, "description": "Catégories gérées par l'administrateur." },
+    "/blockedUsers/{blockId}": { "schema": { "type": "object" }, "description": "Utilisateurs bloqués en messagerie." }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "KONGO DIGITAL",
+  "description": "Le digital africain, vos talents, vos opportunités. Plateforme SaaS professionnelle pour créateurs, freelances, entrepreneurs, formateurs et agences digitales.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
